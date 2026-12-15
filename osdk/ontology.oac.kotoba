@@ -1,0 +1,108 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-2814
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.bearingsgearsplantoperations.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-2814")
+  (:iri-base "https://itonami.cloud/ns/bearings-gears-plant-operations#")
+
+  (class :bearings-gears-plant-operations/ProductionBatch
+    (:extends [:kotoba/Resource])
+    (:implements [:bearings-gears-plant-operations/DomainGovernedArtifact])
+    (:primary-key :bearings-gears-plant-operations/entityId)
+    (:required [:bearings-gears-plant-operations/entityId :bearings-gears-plant-operations/productType :bearings-gears-plant-operations/dimensionalTolerance :bearings-gears-plant-operations/quantity :bearings-gears-plant-operations/defectRate :bearings-gears-plant-operations/batchTimestamp])
+    (:invariant "ProductionBatch.equipmentRecords must be non-empty before OutboundShipment dispatch.")
+    (:meaning "Enforces that every production batch is linked to at least one machining-line equipment record before dispatch."))
+
+  (class :bearings-gears-plant-operations/MachiningLineEquipment
+    (:extends [:kotoba/Resource])
+    (:implements [:bearings-gears-plant-operations/DomainGovernedArtifact])
+    (:primary-key :bearings-gears-plant-operations/entityId)
+    (:required [:bearings-gears-plant-operations/entityId :bearings-gears-plant-operations/equipmentName :bearings-gears-plant-operations/maintenanceSchedule :bearings-gears-plant-operations/operationalStatus :bearings-gears-plant-operations/lastServiceTimestamp])
+    (:invariant "If SafetyConcernFlag.severityLevel is 'high' or 'critical' and resolved is false, no linked OutboundShipment may be dispatched.")
+    (:meaning "Ensures that any unresolved high-severity safety concern blocks shipment dispatch."))
+
+  (class :bearings-gears-plant-operations/SafetyConcernFlag
+    (:extends [:kotoba/Resource])
+    (:implements [:bearings-gears-plant-operations/DomainGovernedArtifact])
+    (:primary-key :bearings-gears-plant-operations/entityId)
+    (:required [:bearings-gears-plant-operations/entityId :bearings-gears-plant-operations/concernCategory :bearings-gears-plant-operations/severityLevel :bearings-gears-plant-operations/flaggedTimestamp :bearings-gears-plant-operations/resolved])
+    (:invariant "AuditLedgerEntry.immutable must be true and no update action may target an existing AuditLedgerEntry.")
+    (:meaning "Guarantees that audit ledger entries are append-only and never modified after creation."))
+
+  (class :bearings-gears-plant-operations/OutboundShipment
+    (:extends [:kotoba/Resource])
+    (:implements [:bearings-gears-plant-operations/DomainGovernedArtifact])
+    (:primary-key :bearings-gears-plant-operations/entityId)
+    (:required [:bearings-gears-plant-operations/entityId :bearings-gears-plant-operations/shipmentReference :bearings-gears-plant-operations/destinationRegion :bearings-gears-plant-operations/dispatchTimestamp :bearings-gears-plant-operations/delivered])
+    (:invariant "MachiningLineEquipment.lastServiceTimestamp must be within the maintenanceSchedule window relative to ProductionBatch.batchTimestamp.")
+    (:meaning "Enforces that equipment maintenance intervals are respected before a batch proceeds."))
+
+  (class :bearings-gears-plant-operations/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:bearings-gears-plant-operations/DomainGovernedArtifact])
+    (:primary-key :bearings-gears-plant-operations/entityId)
+    (:required [:bearings-gears-plant-operations/entityId :bearings-gears-plant-operations/eventType :bearings-gears-plant-operations/actorIdentity :bearings-gears-plant-operations/eventTimestamp :bearings-gears-plant-operations/immutable])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "An append-only audit record capturing a governance or operational event."))
+
+  (relation :bearings-gears-plant-operations/batchUsesEquipment
+    (:from :bearings-gears-plant-operations/ProductionBatch)
+    (:to :bearings-gears-plant-operations/MachiningLineEquipment)
+    (:foreign-key :bearings-gears-plant-operations/entityId))
+
+  (relation :bearings-gears-plant-operations/equipmentTriggersSafetyFlag
+    (:from :bearings-gears-plant-operations/MachiningLineEquipment)
+    (:to :bearings-gears-plant-operations/SafetyConcernFlag)
+    (:foreign-key :bearings-gears-plant-operations/entityId))
+
+  (relation :bearings-gears-plant-operations/batchIncludedInShipment
+    (:from :bearings-gears-plant-operations/ProductionBatch)
+    (:to :bearings-gears-plant-operations/OutboundShipment)
+    (:foreign-key :bearings-gears-plant-operations/entityId))
+
+  (relation :bearings-gears-plant-operations/eventRecordedInLedger
+    (:from :bearings-gears-plant-operations/ProductionBatch)
+    (:to :bearings-gears-plant-operations/AuditLedgerEntry)
+    (:foreign-key :bearings-gears-plant-operations/entityId))
+
+  (relation :bearings-gears-plant-operations/safetyFlagAuditedInLedger
+    (:from :bearings-gears-plant-operations/SafetyConcernFlag)
+    (:to :bearings-gears-plant-operations/AuditLedgerEntry)
+    (:foreign-key :bearings-gears-plant-operations/entityId))
+
+  (action :bearings-gears-plant-operations/create-production-batch
+    (:target :bearings-gears-plant-operations/ProductionBatch)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Initiate a new production batch for bearings, gears, or driving elements with product type, tolerance, quantity, and defect-rate parameters."))
+
+  (action :bearings-gears-plant-operations/schedule-equipment-maintenance
+    (:target :bearings-gears-plant-operations/MachiningLineEquipment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Update the maintenance schedule and record the last-service timestamp for a machining or grinding-line equipment record."))
+
+  (action :bearings-gears-plant-operations/raise-safety-concern
+    (:target :bearings-gears-plant-operations/SafetyConcernFlag)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Flag a new safety concern with category, severity, and timestamp for worker, materials, or equipment safety review."))
+
+  (action :bearings-gears-plant-operations/dispatch-outbound-shipment
+    (:target :bearings-gears-plant-operations/OutboundShipment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create and dispatch a new outbound shipment record with reference, destination, and dispatch timestamp."))
+
+  (action :bearings-gears-plant-operations/append-audit-ledger-entry
+    (:target :bearings-gears-plant-operations/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Append an immutable entry to the append-only audit ledger capturing an event type and actor identity."))
+
+)
